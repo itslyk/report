@@ -1,0 +1,513 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>학사일정 안내 챗봇 · Campus Calendar Bot</title>
+<meta name="description" content="실시간 학사일정을 안내하는 개인화 챗봇" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Gowun+Batang:wght@400;700&family=IBM+Plex+Sans+KR:wght@300;400;500;600;700&display=swap" rel="stylesheet" />
+<style>
+  /* ============================================================
+     디자인 토큰 (CSS 변수) — 한 곳에서 테마 관리
+     ============================================================ */
+  :root {
+    --paper: #f4efe6;        /* 종이 느낌 배경 */
+    --paper-2: #ece4d6;
+    --ink: #23201b;          /* 본문 잉크색 */
+    --ink-soft: #6b6354;
+    --accent: #c0532c;       /* 테라코타 포인트 */
+    --accent-soft: #e3a988;
+    --leaf: #4a6b4f;         /* 보조 그린 (D-day 등) */
+    --card: #fffdf8;
+    --line: #ddd2bf;
+    --bot-bubble: #fffdf8;
+    --user-bubble: #23201b;
+    --shadow: 0 8px 30px rgba(60, 50, 30, 0.10);
+    --radius: 18px;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    font-family: 'IBM Plex Sans KR', system-ui, sans-serif;
+    background:
+      radial-gradient(circle at 12% 8%, rgba(192,83,44,0.07), transparent 40%),
+      radial-gradient(circle at 88% 92%, rgba(74,107,79,0.07), transparent 42%),
+      var(--paper);
+    color: var(--ink);
+    min-height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  /* 종이 질감 노이즈 오버레이 */
+  body::before {
+    content: "";
+    position: fixed; inset: 0;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2'/%3E%3C/filter%3E%3Crect width='120' height='120' filter='url(%23n)' opacity='0.035'/%3E%3C/svg%3E");
+    pointer-events: none; z-index: 0;
+  }
+
+  .app {
+    position: relative; z-index: 1;
+    width: 100%; max-width: 760px;
+    height: min(88vh, 820px);
+    background: var(--card);
+    border-radius: 28px;
+    box-shadow: var(--shadow);
+    border: 1px solid var(--line);
+    display: flex; flex-direction: column;
+    overflow: hidden;
+  }
+
+  /* ===================== 헤더 ===================== */
+  header {
+    padding: 22px 26px 18px;
+    border-bottom: 1px solid var(--line);
+    background: linear-gradient(180deg, #fffefb, var(--card));
+    display: flex; align-items: center; gap: 14px;
+  }
+  .logo {
+    width: 46px; height: 46px; border-radius: 14px;
+    background: var(--ink); color: var(--paper);
+    display: grid; place-items: center;
+    font-family: 'Gowun Batang', serif; font-size: 24px;
+    flex-shrink: 0;
+  }
+  .title-wrap h1 {
+    font-family: 'Gowun Batang', serif;
+    font-size: 21px; font-weight: 700; letter-spacing: -0.3px;
+  }
+  .title-wrap p { font-size: 12.5px; color: var(--ink-soft); margin-top: 2px; }
+  .status-dot {
+    margin-left: auto; display: flex; align-items: center; gap: 6px;
+    font-size: 12px; color: var(--leaf); font-weight: 500;
+  }
+  .status-dot i {
+    width: 8px; height: 8px; border-radius: 50%; background: var(--leaf);
+    animation: pulse 2s infinite;
+  }
+  @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.35} }
+
+  /* ===================== 개인화 설정 바 ===================== */
+  .profile-bar {
+    padding: 10px 26px; background: var(--paper-2);
+    border-bottom: 1px solid var(--line);
+    display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+    font-size: 13px;
+  }
+  .profile-bar input, .profile-bar select {
+    font-family: inherit; font-size: 12.5px;
+    padding: 6px 10px; border: 1px solid var(--line);
+    border-radius: 10px; background: var(--card); color: var(--ink);
+    outline: none;
+  }
+  .profile-bar input:focus, .profile-bar select:focus { border-color: var(--accent-soft); }
+  .profile-bar .save-btn {
+    padding: 6px 14px; border: none; border-radius: 10px;
+    background: var(--ink); color: var(--paper);
+    font-family: inherit; font-size: 12.5px; cursor: pointer;
+    transition: transform .15s;
+  }
+  .profile-bar .save-btn:active { transform: scale(0.96); }
+  .profile-bar label { color: var(--ink-soft); font-weight: 500; }
+
+  /* ===================== 채팅 영역 ===================== */
+  .chat {
+    flex: 1; overflow-y: auto;
+    padding: 22px 26px;
+    display: flex; flex-direction: column; gap: 14px;
+    scroll-behavior: smooth;
+  }
+  .chat::-webkit-scrollbar { width: 8px; }
+  .chat::-webkit-scrollbar-thumb { background: var(--line); border-radius: 8px; }
+
+  .msg { max-width: 82%; display: flex; gap: 10px; align-items: flex-end; animation: rise .35s ease both; }
+  @keyframes rise { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+
+  .msg.bot { align-self: flex-start; }
+  .msg.user { align-self: flex-end; flex-direction: row-reverse; }
+
+  .avatar {
+    width: 32px; height: 32px; border-radius: 10px; flex-shrink: 0;
+    display: grid; place-items: center; font-size: 15px;
+  }
+  .msg.bot .avatar { background: var(--accent); color: #fff; }
+  .msg.user .avatar { background: var(--ink); color: var(--paper); font-size: 12px; }
+
+  .bubble {
+    padding: 13px 16px; border-radius: var(--radius); font-size: 14.5px;
+    line-height: 1.62; white-space: pre-wrap; word-break: keep-all;
+  }
+  .msg.bot .bubble {
+    background: var(--bot-bubble); color: var(--ink);
+    border: 1px solid var(--line); border-bottom-left-radius: 6px;
+  }
+  .msg.user .bubble {
+    background: var(--user-bubble); color: var(--paper);
+    border-bottom-right-radius: 6px;
+  }
+  .bubble a { color: var(--accent); font-weight: 600; word-break: break-all; }
+  .msg.user .bubble a { color: var(--accent-soft); }
+
+  /* 일정 카드 (봇 답변 내부) */
+  .event-card {
+    margin-top: 10px; padding: 12px 14px; border-radius: 14px;
+    background: var(--paper); border: 1px solid var(--line);
+  }
+  .event-card .ev-top { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+  .event-card .tag {
+    font-size: 11px; padding: 2px 8px; border-radius: 20px;
+    background: var(--accent); color: #fff; font-weight: 600;
+  }
+  .event-card .dday {
+    margin-left: auto; font-size: 12px; font-weight: 700; color: var(--leaf);
+  }
+  .event-card .dday.past { color: var(--ink-soft); }
+  .event-card .ev-name { font-weight: 700; font-size: 14.5px; }
+  .event-card .ev-date { font-size: 13px; color: var(--ink-soft); margin-top: 3px; }
+  .event-card .fav {
+    background: none; border: none; cursor: pointer; font-size: 17px;
+    line-height: 1; padding: 0; filter: grayscale(1); opacity: .5; transition: .2s;
+  }
+  .event-card .fav.on { filter: none; opacity: 1; transform: scale(1.1); }
+
+  .typing { display: flex; gap: 4px; padding: 14px 16px; }
+  .typing span {
+    width: 7px; height: 7px; border-radius: 50%; background: var(--ink-soft);
+    animation: bounce 1.2s infinite;
+  }
+  .typing span:nth-child(2) { animation-delay: .15s; }
+  .typing span:nth-child(3) { animation-delay: .3s; }
+  @keyframes bounce { 0%,60%,100%{transform:translateY(0);opacity:.4} 30%{transform:translateY(-6px);opacity:1} }
+
+  /* ===================== 빠른 답변 칩 ===================== */
+  .quick {
+    display: flex; gap: 8px; padding: 0 26px 12px; flex-wrap: wrap;
+  }
+  .quick button {
+    font-family: inherit; font-size: 13px;
+    padding: 8px 14px; border-radius: 20px;
+    background: var(--card); border: 1px solid var(--line); color: var(--ink);
+    cursor: pointer; transition: .18s;
+  }
+  .quick button:hover { background: var(--accent); color: #fff; border-color: var(--accent); transform: translateY(-1px); }
+
+  /* ===================== 입력 영역 ===================== */
+  .composer {
+    padding: 14px 18px; border-top: 1px solid var(--line);
+    display: flex; gap: 10px; background: var(--card);
+  }
+  .composer input {
+    flex: 1; font-family: inherit; font-size: 14.5px;
+    padding: 13px 16px; border: 1px solid var(--line); border-radius: 14px;
+    background: var(--paper); color: var(--ink); outline: none;
+  }
+  .composer input:focus { border-color: var(--accent-soft); background: #fffefb; }
+  .composer button {
+    width: 50px; border: none; border-radius: 14px;
+    background: var(--accent); color: #fff; font-size: 18px; cursor: pointer;
+    transition: .15s;
+  }
+  .composer button:hover { background: #a8421f; }
+  .composer button:active { transform: scale(0.94); }
+
+  @media (max-width: 520px) {
+    body { padding: 0; }
+    .app { height: 100vh; border-radius: 0; border: none; }
+    .profile-bar { font-size: 12px; }
+  }
+</style>
+</head>
+<body>
+  <div class="app">
+    <header>
+      <div class="logo">學</div>
+      <div class="title-wrap">
+        <h1>학사일정 안내 챗봇</h1>
+        <p>Campus Calendar Bot · 2026학년도</p>
+      </div>
+      <div class="status-dot"><i></i> 실시간 연결</div>
+    </header>
+
+    <!-- 개인화 설정 -->
+    <div class="profile-bar">
+      <label>👤</label>
+      <input id="pName" placeholder="이름" style="width:80px" />
+      <input id="pDept" placeholder="학과" style="width:110px" />
+      <select id="pSem">
+        <option value="2026학년도 1학기">2026-1학기</option>
+        <option value="2026학년도 2학기">2026-2학기</option>
+      </select>
+      <button class="save-btn" id="saveProfile">설정 저장</button>
+    </div>
+
+    <div class="chat" id="chat"></div>
+
+    <div class="quick" id="quick"></div>
+
+    <div class="composer">
+      <input id="input" placeholder="예) 기말고사 언제야?  /  다음 일정  /  전체 일정" autocomplete="off" />
+      <button id="send" aria-label="전송">➤</button>
+    </div>
+  </div>
+
+<script>
+/* ============================================================================
+   학사일정 안내 챗봇 — 핵심 로직
+   ----------------------------------------------------------------------------
+   설계 원칙
+   1) 데이터/로직/표현 분리: 일정 데이터(JSON) · 의도분석(엔진) · UI 렌더링 구분
+   2) 보안: 외부 API 키를 클라이언트에 두지 않음. 데이터는 가공된 JSON으로 제공
+   3) 환각 방지: 데이터에 없는 질문은 추측하지 않고 안내 메시지로 폴백
+   4) 개인화: 이름/학과/학기를 localStorage에 저장, 관심일정 즐겨찾기 지원
+============================================================================ */
+
+/* ---------------------------------------------------------------------------
+   1. 학사일정 데이터 (실서비스에서는 학교 API가 반환하는 JSON을 가정)
+   각 일정: id, type(분류), event(명칭), aliases(동의어), start/end, link
+--------------------------------------------------------------------------- */
+const CALENDAR = {
+  "2026학년도 1학기": [
+    { id:"s1-01", type:"등록",   event:"등록금 납부",   aliases:["등록금","납부","등록"],            start:"2026-02-16", end:"2026-02-20", link:"https://univ.ac.kr/notice/101" },
+    { id:"s1-02", type:"수강",   event:"수강신청",       aliases:["수강신청","신청"],                  start:"2026-02-23", end:"2026-02-27", link:"https://univ.ac.kr/notice/102" },
+    { id:"s1-03", type:"학사",   event:"개강",           aliases:["개강","개학","시작"],               start:"2026-03-02", end:"2026-03-02", link:"https://univ.ac.kr/notice/103" },
+    { id:"s1-04", type:"수강",   event:"수강정정",       aliases:["수강정정","정정","드랍","drop"],     start:"2026-03-03", end:"2026-03-06", link:"https://univ.ac.kr/notice/104" },
+    { id:"s1-05", type:"휴복학", event:"휴학·복학 신청", aliases:["휴학","복학","휴복학"],             start:"2026-02-02", end:"2026-02-27", link:"https://univ.ac.kr/notice/105" },
+    { id:"s1-06", type:"시험",   event:"중간고사",       aliases:["중간","중간고사","중간시험"],        start:"2026-04-20", end:"2026-04-24", link:"https://univ.ac.kr/notice/106" },
+    { id:"s1-07", type:"학사",   event:"계절학기 신청",  aliases:["계절학기","계절","여름학기"],        start:"2026-05-25", end:"2026-05-29", link:"https://univ.ac.kr/notice/107" },
+    { id:"s1-08", type:"시험",   event:"기말고사",       aliases:["기말","기말고사","기말시험","파이널"], start:"2026-06-15", end:"2026-06-19", link:"https://univ.ac.kr/notice/108" },
+    { id:"s1-09", type:"학사",   event:"종강",           aliases:["종강","학기끝","종료"],             start:"2026-06-19", end:"2026-06-19", link:"https://univ.ac.kr/notice/109" },
+    { id:"s1-10", type:"방학",   event:"여름방학",       aliases:["여름방학","방학","여름"],           start:"2026-06-22", end:"2026-08-31", link:"https://univ.ac.kr/notice/110" }
+  ],
+  "2026학년도 2학기": [
+    { id:"s2-01", type:"등록",   event:"등록금 납부",   aliases:["등록금","납부","등록"],            start:"2026-08-17", end:"2026-08-21", link:"https://univ.ac.kr/notice/201" },
+    { id:"s2-02", type:"수강",   event:"수강신청",       aliases:["수강신청","신청"],                  start:"2026-08-24", end:"2026-08-28", link:"https://univ.ac.kr/notice/202" },
+    { id:"s2-03", type:"학사",   event:"개강",           aliases:["개강","개학","시작"],               start:"2026-09-01", end:"2026-09-01", link:"https://univ.ac.kr/notice/203" },
+    { id:"s2-04", type:"수강",   event:"수강정정",       aliases:["수강정정","정정","드랍","drop"],     start:"2026-09-02", end:"2026-09-04", link:"https://univ.ac.kr/notice/204" },
+    { id:"s2-05", type:"시험",   event:"중간고사",       aliases:["중간","중간고사","중간시험"],        start:"2026-10-19", end:"2026-10-23", link:"https://univ.ac.kr/notice/205" },
+    { id:"s2-06", type:"시험",   event:"기말고사",       aliases:["기말","기말고사","기말시험","파이널"], start:"2026-12-14", end:"2026-12-18", link:"https://univ.ac.kr/notice/206" },
+    { id:"s2-07", type:"학사",   event:"종강",           aliases:["종강","학기끝","종료"],             start:"2026-12-18", end:"2026-12-18", link:"https://univ.ac.kr/notice/207" },
+    { id:"s2-08", type:"방학",   event:"겨울방학",       aliases:["겨울방학","방학","겨울"],           start:"2026-12-21", end:"2027-02-28", link:"https://univ.ac.kr/notice/208" }
+  ]
+};
+
+/* ---------------------------------------------------------------------------
+   2. 개인화 상태 (localStorage 영속화 — 정적 호스팅에서도 동작)
+--------------------------------------------------------------------------- */
+const store = {
+  get(k, def) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : def; } catch { return def; } },
+  set(k, v)   { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} }
+};
+let profile = store.get("ccb_profile", { name:"", dept:"", semester:"2026학년도 1학기" });
+let favorites = store.get("ccb_favorites", []);  // 즐겨찾기한 일정 id 배열
+
+/* ---------------------------------------------------------------------------
+   3. 날짜 유틸 — 오늘 기준 D-day 계산
+--------------------------------------------------------------------------- */
+function today() { const d = new Date(); d.setHours(0,0,0,0); return d; }
+function parse(d) { const [y,m,day] = d.split("-").map(Number); return new Date(y, m-1, day); }
+function ddayLabel(ev) {
+  const t = today(), s = parse(ev.start), e = parse(ev.end);
+  const diff = Math.round((s - t) / 86400000);
+  if (t >= s && t <= e) return { text:"진행 중", past:false };
+  if (diff === 0) return { text:"D-DAY", past:false };
+  if (diff > 0)   return { text:"D-" + diff, past:false };
+  return { text:"종료", past:true };
+}
+
+/* ---------------------------------------------------------------------------
+   4. 의도 분석 엔진 — 입력 메시지에서 사용자의 의도와 일정을 추출
+   반환: { kind, events, raw }
+     kind = "list" | "next" | "today" | "match" | "fallback"
+--------------------------------------------------------------------------- */
+function analyze(message) {
+  const text = message.replace(/\s/g, "").toLowerCase();
+  const list = CALENDAR[profile.semester] || [];
+
+  // (1) 전체 일정 요청
+  if (/(전체|모든|모두|리스트|목록|다알려|전부|일정알려|스케줄)/.test(text))
+    return { kind:"list", events:list };
+
+  // (2) 다음/곧 다가오는 일정
+  if (/(다음|곧|다가오|남은|가까운|언제와|뭐있)/.test(text)) {
+    const upcoming = list
+      .filter(ev => parse(ev.end) >= today())
+      .sort((a,b) => parse(a.start) - parse(b.start));
+    return { kind:"next", events: upcoming.slice(0, 1) };
+  }
+
+  // (3) 오늘 상태
+  if (/(오늘|지금|현재|today)/.test(text)) {
+    const now = list.filter(ev => today() >= parse(ev.start) && today() <= parse(ev.end));
+    return { kind:"today", events: now };
+  }
+
+  // (4) 즐겨찾기 조회
+  if (/(즐겨찾기|관심|북마크|저장한|내일정)/.test(text)) {
+    const favs = list.filter(ev => favorites.includes(ev.id));
+    return { kind:"fav", events: favs };
+  }
+
+  // (5) 키워드(동의어) 매칭 — 데이터 기반, 추측 금지
+  const matched = list.filter(ev =>
+    ev.aliases.some(a => text.includes(a.replace(/\s/g, "").toLowerCase())) ||
+    text.includes(ev.event.replace(/\s/g, "").toLowerCase())
+  );
+  if (matched.length) return { kind:"match", events: matched };
+
+  // (6) 폴백 — 환각 방지
+  return { kind:"fallback", events: [] };
+}
+
+/* ---------------------------------------------------------------------------
+   5. 응답 생성 — 의도 분석 결과를 사람이 읽을 문장 + 일정 카드 HTML로 변환
+--------------------------------------------------------------------------- */
+function buildReply(res, userMsg) {
+  const sem = profile.semester;
+  const cards = (evs) => evs.map(renderCard).join("");
+
+  switch (res.kind) {
+    case "list":
+      return { text:`📚 ${sem} 전체 학사일정입니다. (총 ${res.events.length}건)`, html: cards(res.events) };
+    case "next":
+      if (!res.events.length) return { text:`${sem}에 남은 일정이 없어요. 학기 설정을 확인해 주세요.` };
+      return { text:`⏰ 가장 가까운 다음 일정이에요.`, html: cards(res.events) };
+    case "today":
+      if (!res.events.length) return { text:`오늘 진행 중인 학사일정은 없습니다. "다음 일정"을 물어보시면 다가오는 일정을 알려드려요.` };
+      return { text:`🗓️ 오늘 진행 중인 일정입니다.`, html: cards(res.events) };
+    case "fav":
+      if (!res.events.length) return { text:`아직 즐겨찾기한 일정이 없어요. 일정 카드의 ☆ 버튼을 눌러 추가해 보세요.` };
+      return { text:`⭐ 즐겨찾기한 일정이에요.`, html: cards(res.events) };
+    case "match":
+      return { text:`요청하신 일정을 찾았어요.`, html: cards(res.events) };
+    default:
+      return { text:
+        `❌ 죄송해요, 학사일정에서 관련 정보를 찾지 못했어요.\n` +
+        `이렇게 물어봐 주세요 👇\n` +
+        `• 수강신청 / 중간고사 / 기말고사 / 방학\n` +
+        `• "다음 일정" · "전체 일정" · "오늘"` };
+  }
+}
+
+function renderCard(ev) {
+  const d = ddayLabel(ev);
+  const dateStr = ev.start === ev.end ? ev.start : `${ev.start} ~ ${ev.end}`;
+  const isFav = favorites.includes(ev.id);
+  return `
+    <div class="event-card">
+      <div class="ev-top">
+        <span class="tag">${ev.type}</span>
+        <button class="fav ${isFav ? "on" : ""}" data-id="${ev.id}" title="즐겨찾기">★</button>
+        <span class="dday ${d.past ? "past" : ""}">${d.text}</span>
+      </div>
+      <div class="ev-name">${ev.event}</div>
+      <div class="ev-date">📅 ${dateStr}</div>
+      <div class="ev-date">🔗 <a href="${ev.link}" target="_blank" rel="noopener">공식 공지 바로가기</a></div>
+    </div>`;
+}
+
+/* ---------------------------------------------------------------------------
+   6. UI 렌더링
+--------------------------------------------------------------------------- */
+const chat = document.getElementById("chat");
+const input = document.getElementById("input");
+
+function addMessage(role, text, html = "") {
+  const wrap = document.createElement("div");
+  wrap.className = `msg ${role}`;
+  const avatar = role === "bot" ? "🤖" : (profile.name ? profile.name[0] : "🙂");
+  wrap.innerHTML = `
+    <div class="avatar">${avatar}</div>
+    <div class="bubble">${escapeHtml(text)}${html}</div>`;
+  chat.appendChild(wrap);
+  chat.scrollTop = chat.scrollHeight;
+  // 카드의 즐겨찾기 버튼 연결
+  wrap.querySelectorAll(".fav").forEach(btn => btn.addEventListener("click", () => toggleFav(btn)));
+}
+
+function escapeHtml(s) {
+  return s.replace(/[&<>]/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;" }[c]));
+}
+
+function showTyping() {
+  const wrap = document.createElement("div");
+  wrap.className = "msg bot"; wrap.id = "typing";
+  wrap.innerHTML = `<div class="avatar">🤖</div><div class="bubble"><div class="typing"><span></span><span></span><span></span></div></div>`;
+  chat.appendChild(wrap); chat.scrollTop = chat.scrollHeight;
+}
+function hideTyping() { document.getElementById("typing")?.remove(); }
+
+function toggleFav(btn) {
+  const id = btn.dataset.id;
+  const i = favorites.indexOf(id);
+  if (i >= 0) favorites.splice(i, 1); else favorites.push(id);
+  store.set("ccb_favorites", favorites);
+  document.querySelectorAll(`.fav[data-id="${id}"]`).forEach(b => b.classList.toggle("on", favorites.includes(id)));
+}
+
+/* ---------------------------------------------------------------------------
+   7. 대화 흐름 (메시지 전송 → 분석 → 타이핑 연출 → 응답)
+--------------------------------------------------------------------------- */
+function handleSend(message) {
+  const text = (message ?? input.value).trim();
+  if (!text) return;
+  addMessage("user", text);
+  input.value = "";
+  showTyping();
+  setTimeout(() => {
+    hideTyping();
+    const res = analyze(text);
+    const reply = buildReply(res, text);
+    addMessage("bot", reply.text, reply.html || "");
+  }, 550);
+}
+
+/* ---------------------------------------------------------------------------
+   8. 빠른 답변 칩
+--------------------------------------------------------------------------- */
+const QUICK = ["다음 일정", "수강신청", "중간고사", "기말고사", "방학", "전체 일정", "즐겨찾기"];
+const quickBox = document.getElementById("quick");
+QUICK.forEach(q => {
+  const b = document.createElement("button");
+  b.textContent = q;
+  b.addEventListener("click", () => handleSend(q));
+  quickBox.appendChild(b);
+});
+
+/* ---------------------------------------------------------------------------
+   9. 개인화 설정 처리
+--------------------------------------------------------------------------- */
+const pName = document.getElementById("pName");
+const pDept = document.getElementById("pDept");
+const pSem  = document.getElementById("pSem");
+pName.value = profile.name; pDept.value = profile.dept; pSem.value = profile.semester;
+
+document.getElementById("saveProfile").addEventListener("click", () => {
+  profile = { name: pName.value.trim(), dept: pDept.value.trim(), semester: pSem.value };
+  store.set("ccb_profile", profile);
+  const who = profile.name ? `${profile.name}님` : "회원님";
+  const dept = profile.dept ? `(${profile.dept}) ` : "";
+  addMessage("bot", `✅ 설정이 저장됐어요. ${dept}${who}, 이제 ${profile.semester} 일정을 안내해 드릴게요!`);
+});
+
+/* ---------------------------------------------------------------------------
+   10. 이벤트 바인딩 & 초기 인사
+--------------------------------------------------------------------------- */
+document.getElementById("send").addEventListener("click", () => handleSend());
+input.addEventListener("keydown", e => { if (e.key === "Enter") handleSend(); });
+
+(function greet() {
+  const who = profile.name ? `${profile.name}님 ` : "";
+  addMessage("bot",
+    `안녕하세요 ${who}👋 저는 ${profile.semester} 학사일정 안내 챗봇이에요.\n` +
+    `수강신청·시험·방학 등 궁금한 일정을 물어보세요. 아래 버튼으로도 바로 확인할 수 있어요!`);
+})();
+</script>
+</body>
+</html>
